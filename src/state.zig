@@ -106,11 +106,13 @@ pub fn StateExtension(comptime cfg: ecs.AppDesc) type {
             return (struct {
                 fn onEnter(world: *App, locals: *ecs.ResourceRegistry(cfg.FlagInt)) !bool {
                     const s = try world.resource(State(S));
-                    const local = try locals.getOrDefault(world.memtator.world(), StateObserver(S));
+                    var local = try locals.getOrDefault(world.memtator.world(), StateObserver(S));
 
                     if (local.last_transition) |last| {
                         if (last.eq(&s.last_transition)) return false;
                     }
+
+                    local.last_transition = s.last_transition;
 
                     return true;
                 }

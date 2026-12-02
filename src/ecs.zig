@@ -658,7 +658,7 @@ pub fn App(comptime desc: AppDesc) type {
 
         /// total used entities
         pub fn entityCount(self: *World) usize {
-            return @intCast(self.components.entity_lookup.size);
+            return @intCast(self.components.entity_lookup.count());
         }
 
         /// add a plugin. Any struct that implements a `plugin(app:*App) !void` is considered a plugin.
@@ -2584,7 +2584,7 @@ pub fn ArchType(FlagInt: type) type {
         alignment: usize = 0,
         allocated_table_alignment: std.mem.Alignment = .fromByteUnits(16),
         columns: std.ArrayList(ColMeta) = .empty,
-        entity_lookup: std.AutoHashMapUnmanaged(Entity, usize) = .empty,
+        entity_lookup: std.array_hash_map.Auto(Entity, usize) = .empty,
         len: usize = 0,
         capacity: usize = 0,
 
@@ -2673,7 +2673,7 @@ pub fn ArchType(FlagInt: type) type {
         }
 
         pub fn remove(self: *Self, gpa: std.mem.Allocator, entity: Entity) !void {
-            const removed_index = self.entity_lookup.fetchRemove(entity) orelse return EcsError.EntityNotFound;
+            const removed_index = self.entity_lookup.fetchSwapRemove(entity) orelse return EcsError.EntityNotFound;
             assert(removed_index.value < self.len);
             self.destroyOwnedChildrenAtRow(gpa, removed_index.value);
             try self.swapRemoveRowPreservingOwned(gpa, removed_index.value);
@@ -2713,7 +2713,7 @@ pub fn ArchType(FlagInt: type) type {
             const index: usize = blk: {
                 const res = try self.entity_lookup.getOrPut(gpa, entity);
                 if (res.found_existing) break :blk res.value_ptr.*;
-                errdefer _ = self.entity_lookup.remove(entity);
+                errdefer _ = self.entity_lookup.swapRemove(entity);
                 if (self.len >= self.capacity) {
                     try self.setCapacity(gpa, flags, @max(self.chunk_size, self.capacity * 2));
                 }
@@ -2729,7 +2729,7 @@ pub fn ArchType(FlagInt: type) type {
                     self.destroyOwnedChildrenAtRow(gpa, index);
                 }
                 self.len -= 1;
-                _ = self.entity_lookup.remove(entity);
+                _ = self.entity_lookup.swapRemove(entity);
             };
 
             assert(self.capacity > index);
@@ -2875,7 +2875,7 @@ pub fn ArchType(FlagInt: type) type {
                 try dst.setCapacity(gpa, flags, @max(dst.chunk_size, dst.capacity * 2));
             }
             const dst_index = try dst.putEntity(gpa, entity);
-            errdefer _ = dst.entity_lookup.remove(entity);
+            errdefer _ = dst.entity_lookup.swapRemove(entity);
             errdefer dst.len -= 1;
             var skipped_count: u32 = 0;
             var skipped_is_owned_children = false;
@@ -2893,7 +2893,7 @@ pub fn ArchType(FlagInt: type) type {
             if (skipped_is_owned_children) {
                 self.destroyOwnedChildrenAtRow(gpa, src_index);
             }
-            _ = self.entity_lookup.remove(entity);
+            _ = self.entity_lookup.swapRemove(entity);
             try self.swapRemoveRowPreservingOwned(gpa, src_index);
         }
 
@@ -3167,7 +3167,7 @@ fn ComponentRegistry(FlagInt: type) type {
     return struct {
         component_flags: HeapFlagSet(FlagInt) = .{},
         /// entity -> arch id
-        entity_lookup: std.AutoHashMapUnmanaged(Entity, usize) = .empty,
+        entity_lookup: std.array_hash_map.Auto(Entity, usize) = .empty,
         /// group mask -> arch id
         archtypes_lookup: std.AutoHashMapUnmanaged(HeapFlagSet(FlagInt).Set, usize) = .empty,
         archtypes: std.ArrayList(ArchType(FlagInt)) = .empty,
@@ -3426,7 +3426,7 @@ fn ComponentRegistry(FlagInt: type) type {
         pub fn despawn(self: *Self, allocator: std.mem.Allocator, entity: Entity) !void {
             const arch_id = self.entity_lookup.get(entity) orelse return;
             try self.archtypes.items[arch_id].remove(allocator, entity);
-            _ = self.entity_lookup.remove(entity);
+            _ = self.entity_lookup.swapRemove(entity);
         }
 
         pub fn releaseAllComponentRegistryMemory(self: *Self, gpa: std.mem.Allocator) void {
